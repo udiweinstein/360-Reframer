@@ -422,7 +422,7 @@ struct InspectorView: View {
                 }
 
                 if !model.keyframes.isEmpty {
-                InspectorSection(title: "KEYFRAMES") {
+                InspectorSection(title: "KEYFRAMES · \(model.keyframes.count)", collapsible: true) {
                     ForEach(model.keyframes) { kf in
                         HStack(spacing: 8) {
                             Image(systemName: "diamond.fill").foregroundStyle(.yellow).font(.caption)
@@ -449,7 +449,7 @@ struct InspectorView: View {
                 }
 
                 if !model.trackedEditRanges.isEmpty {
-                InspectorSection(title: "DEEP TRACK") {
+                InspectorSection(title: "DEEP TRACK · \(model.trackedEditRanges.count)", collapsible: true) {
                     let segs = model.trackedEditRanges
                         ForEach(Array(segs.enumerated()), id: \.offset) { _, seg in
                             HStack {
@@ -882,7 +882,7 @@ struct LensSection: View {
     }
 
     var body: some View {
-        InspectorSection(title: model.media?.isDJI == true ? "LENSES (OSMO 360)" : "LENSES (INSTA360)") {
+        InspectorSection(title: model.media?.isDJI == true ? "LENSES (OSMO 360)" : "LENSES (INSTA360)", collapsible: true) {
             ValueSlider(model: model, title: "Lens field of view", value: bind(\.fov), range: 180...240)
             Toggle("Swap front / back lens", isOn: Binding(
                 get: { model.fisheye?.swapped ?? false },
