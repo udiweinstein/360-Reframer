@@ -21,6 +21,16 @@ struct LoadedMedia {
     /// Lens model for dual-fisheye sources.
     var fisheye: FisheyeCalibration? = nil
 
+    /// DJI Osmo 360 recording (.OSV) or its proxy (.LRF).
+    var isDJI: Bool { MediaLoader.djiExtensions.contains(url.pathExtension.lowercased()) }
+
+    /// What the INFO panel calls this file.
+    var typeLabel: String {
+        guard kind == .dualFisheye else { return kind.label }
+        return isDJI ? "DJI Osmo 360 dual fisheye (\(url.pathExtension.uppercased()))"
+                     : "Insta360 dual fisheye (INSV)"
+    }
+
     var resolutionText: String {
         let w = Int(trackSize.width), h = Int(trackSize.height)
         return secondTrackOffset != .zero ? "\(w)×\(h) ×2 streams" : "\(w)×\(h)"
@@ -41,15 +51,27 @@ enum LoaderError: LocalizedError {
 }
 
 enum MediaLoader {
+    /// Camera formats that are MP4 inside but use their own file extension.
+    static let containerExtensions: Set<String> = ["360", "insv", "osv", "lrf"]
+    /// DJI Osmo 360: .OSV (two square HEVC lens tracks) and .LRF (low-res proxy, lenses side by side).
+    static let djiExtensions: Set<String> = ["osv", "lrf"]
+    /// Usable field of view of each Osmo 360 lens (the value DJI's own stitcher uses).
+    static let djiLensFOV: Float = 195
 
     static func load(_ url: URL) async throws -> LoadedMedia {
         var asset = makeAsset(url)
         var vTracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
         let ext = url.pathExtension.lowercased()
-        if vTracks.isEmpty, ext == "360" || ext == "insv" {
+        if vTracks.isEmpty, containerExtensions.contains(ext) {
             // Fallback: expose the .360 file to AVFoundation through an .mp4 symlink.
             asset = AVURLAsset(url: try symlinkAsMP4(url))
             vTracks = try await asset.loadTracks(withMediaType: .video)
+        }
+        if djiExtensions.contains(ext) {
+            // DJI files also carry a small MJPEG preview as a video track: leave it out.
+            var real: [AVAssetTrack] = []
+            for t in vTracks where (try? await t.load(.naturalSize))?.width ?? 0 >= 1000 { real.append(t) }
+            if !real.isEmpty { vTracks = real }
         }
         guard let first = vTracks.first else { throw LoaderError.noVideo }
 
@@ -80,11 +102,28 @@ enum MediaLoader {
         let ratio = size.height > 0 ? size.width / size.height : 0
         let isGoPro360 = vTracks.count >= 2 && ratio > 2.8 && ratio < 3.3
 
-        // ---- Insta360 .insv: raw dual fisheye ----
-        if ext == "insv" {
-            let square = abs(ratio - 1) < 0.05
+        // ---- Insta360 .insv / DJI Osmo 360 .osv / .lrf: raw dual fisheye ----
+        let isDJI = djiExtensions.contains(ext)
+        if ext == "insv" || isDJI {
+            var first = first
+            var size = size
+            var square = abs(ratio - 1) < 0.05
             var second: AVAssetTrack?
-            if vTracks.count >= 2, square {
+            if isDJI {
+                // Only the two square lens tracks (the file also holds a small JPEG preview track).
+                // Track 1 is DJI's "slave" (rear) lens, track 2 the "master" (front) lens.
+                var lenses: [AVAssetTrack] = []
+                for t in vTracks {
+                    let s = try await t.load(.naturalSize)
+                    if s.width > 0, abs(s.width / s.height - 1) < 0.05 { lenses.append(t) }
+                }
+                if lenses.count >= 2 {
+                    first = lenses[1]
+                    second = lenses[0]
+                    size = try await first.load(.naturalSize)
+                    square = true
+                }
+            } else if vTracks.count >= 2, square {
                 second = vTracks[1]                                   // X4 / X5: one file, two streams
             } else if square, let other = Insta360.pairedFile(for: url) {
                 let oAsset = makeAsset(other)                         // X3 style: _00_ + _10_ files
@@ -118,8 +157,15 @@ enum MediaLoader {
                                     kind: .dualFisheye, duration: dur, trackSize: size, fps: fps,
                                     codec: codec, fileSize: fileSize)
                 m.secondTrackOffset = offset
-                m.fisheye = FisheyeCalibration.parse(fileURL: url, canvas: canvas)
-                    ?? FisheyeCalibration.defaultFor(width: Float(canvas.width), height: Float(canvas.height))
+                if isDJI {
+                    // Image circle fills each square; DJI's lens model is close to equidistant over 195°.
+                    var c = FisheyeCalibration.defaultFor(width: Float(canvas.width), height: Float(canvas.height))
+                    c.fov = djiLensFOV
+                    m.fisheye = c
+                } else {
+                    m.fisheye = FisheyeCalibration.parse(fileURL: url, canvas: canvas)
+                        ?? FisheyeCalibration.defaultFor(width: Float(canvas.width), height: Float(canvas.height))
+                }
                 return m
             }
             if abs(ratio - 2) < 0.05 || abs(ratio - 0.5) < 0.05 {
@@ -129,8 +175,16 @@ enum MediaLoader {
                                     audioChannels: channels, audioSampleRate: sampleRate,
                                     kind: .dualFisheye, duration: duration, trackSize: size, fps: fps,
                                     codec: codec, fileSize: fileSize)
-                m.fisheye = FisheyeCalibration.parse(fileURL: url, canvas: size)
-                    ?? FisheyeCalibration.defaultFor(width: Float(size.width), height: Float(size.height))
+                if isDJI {
+                    // .LRF proxy: rear lens on the left, front lens on the right.
+                    var c = FisheyeCalibration.defaultFor(width: Float(size.width), height: Float(size.height))
+                    c.fov = djiLensFOV
+                    c.swapped = true
+                    m.fisheye = c
+                } else {
+                    m.fisheye = FisheyeCalibration.parse(fileURL: url, canvas: size)
+                        ?? FisheyeCalibration.defaultFor(width: Float(size.width), height: Float(size.height))
+                }
                 return m
             }
             // Anything else (e.g. single-lens .insv) plays as a normal video.
@@ -204,7 +258,9 @@ enum MediaLoader {
         let img = result.image
         if m.kind == .dualFisheye {
             let side = CGFloat(min(img.width, img.height))
-            return img.cropping(to: CGRect(x: 0, y: 0, width: side, height: side)) ?? img
+            // Show the front lens (on the right when the lenses are swapped, e.g. DJI .LRF).
+            let x = m.fisheye?.swapped == true && img.width > img.height ? CGFloat(img.width) - side : 0
+            return img.cropping(to: CGRect(x: x, y: 0, width: side, height: side)) ?? img
         }
         if m.kind == .goproEAC {
             let face = CGFloat(img.height) / 2
@@ -215,8 +271,7 @@ enum MediaLoader {
     }
 
     private static func makeAsset(_ url: URL) -> AVURLAsset {
-        let ext = url.pathExtension.lowercased()
-        if ext == "360" || ext == "insv" {
+        if containerExtensions.contains(url.pathExtension.lowercased()) {
             return AVURLAsset(url: url, options: [AVURLAssetOverrideMIMETypeKey: "video/mp4"])
         }
         return AVURLAsset(url: url)

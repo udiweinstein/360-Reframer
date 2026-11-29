@@ -472,7 +472,7 @@ struct InspectorView: View {
 
                 if let m = model.media {
                     InspectorSection(title: "INFO", collapsible: true) {
-                        InfoRow(label: "Type", value: m.kind.label)
+                        InfoRow(label: "Type", value: m.typeLabel)
                         InfoRow(label: "Resolution", value: m.resolutionText)
                         InfoRow(label: "Frame rate", value: String(format: "%.2f fps", m.fps))
                         InfoRow(label: "Codec", value: m.codec.uppercased())
@@ -882,7 +882,7 @@ struct LensSection: View {
     }
 
     var body: some View {
-        InspectorSection(title: "LENSES (INSTA360)") {
+        InspectorSection(title: model.media?.isDJI == true ? "LENSES (OSMO 360)" : "LENSES (INSTA360)") {
             ValueSlider(model: model, title: "Lens field of view", value: bind(\.fov), range: 180...240)
             Toggle("Swap front / back lens", isOn: Binding(
                 get: { model.fisheye?.swapped ?? false },

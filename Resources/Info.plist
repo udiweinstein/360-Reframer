@@ -21,7 +21,7 @@
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>
             <key>CFBundleTypeExtensions</key>
-            <array><string>360</string><string>insv</string></array>
+            <array><string>360</string><string>insv</string><string>osv</string><string>OSV</string><string>lrf</string><string>LRF</string></array>
         </dict>
         <dict>
             <key>CFBundleTypeName</key><string>Video</string>

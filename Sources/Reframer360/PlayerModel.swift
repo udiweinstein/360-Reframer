@@ -52,7 +52,7 @@ final class PlayerModel: ObservableObject {
     @Published var showExportSheet = false
     @Published var exportPreset: ExportPreset = .reframe1080
     @Published var exportIncludeAudio = true
-    /// Lens model of the current Insta360 file (user-adjustable, saved per file).
+    /// Lens model of the current dual-fisheye file (Insta360 / Osmo 360; user-adjustable, saved per file).
     @Published var fisheye: FisheyeCalibration? {
         didSet { if let m = media, m.kind == .dualFisheye, fisheye != oldValue { FisheyeStore.save(fisheye, for: m.url) } }
     }
@@ -122,7 +122,7 @@ final class PlayerModel: ObservableObject {
 
     // MARK: - Library
 
-    static let supportedExtensions: Set<String> = ["360", "insv", "mp4", "mov", "m4v", "lrv"]
+    static let supportedExtensions: Set<String> = ["360", "insv", "osv", "lrf", "mp4", "mov", "m4v", "lrv"]
 
     func showOpenPanel() {
         let panel = NSOpenPanel()
@@ -131,9 +131,11 @@ final class PlayerModel: ObservableObject {
         var types: [UTType] = [.movie, .mpeg4Movie, .quickTimeMovie]
         if let t = UTType(filenameExtension: "360") { types.append(t) }
         if let t = UTType(filenameExtension: "lrv") { types.append(t) }
-        if let t = UTType(filenameExtension: "insv") { types.append(t) }
+        for ext in ["insv", "osv", "lrf"] {
+            if let t = UTType(filenameExtension: ext) { types.append(t) }
+        }
         panel.allowedContentTypes = types
-        panel.message = "Choose GoPro MAX .360 files or regular videos"
+        panel.message = "Choose 360 videos (GoPro MAX .360, Insta360 .insv, DJI Osmo 360 .osv) or regular videos"
         if panel.runModal() == .OK { open(urls: panel.urls) }
     }
 

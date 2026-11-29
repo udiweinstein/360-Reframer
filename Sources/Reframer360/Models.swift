@@ -44,7 +44,7 @@ enum SourceKind: Int {
     case goproEAC = 0   // GoPro MAX .360: two HEVC streams, equi-angular cubemap
     case equirect = 1   // already-stitched 2:1 equirectangular 360 video
     case flat = 2       // ordinary video (HERO mode, any mp4/mov)
-    case dualFisheye = 3 // Insta360 .insv: two raw fisheye images, stitched live
+    case dualFisheye = 3 // Insta360 .insv / DJI Osmo 360 .osv: two raw fisheye images, stitched live
 
     var is360: Bool { self != .flat }
 
@@ -53,7 +53,7 @@ enum SourceKind: Int {
         case .goproEAC: return "GoPro MAX 360 (EAC, 2 streams)"
         case .equirect: return "360 Equirectangular"
         case .flat: return "Standard video"
-        case .dualFisheye: return "Insta360 dual fisheye (INSV)"
+        case .dualFisheye: return "Dual fisheye"
         }
     }
 }
