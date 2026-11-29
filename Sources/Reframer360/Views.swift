@@ -368,23 +368,17 @@ struct InspectorView: View {
             VStack(alignment: .leading, spacing: 22) {
                 InspectorSection(title: "MAIN") {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                        ForEach(Projection.allCases) { p in
-                            MainTile(symbol: p.symbol, title: p.title, on: model.view.projection == p) {
-                                model.setProjection(p)
-                            }
-                            .disabled(!model.sourceKind.is360)
-                        }
-                        MainTile(symbol: "diamond", title: "Add Keyframe", on: false) {
-                            model.addKeyframe()
-                        }
-                        .help("Add keyframe at the playhead (K)")
-                        .disabled(!model.sourceKind.is360)
                         MainTile(symbol: "scope", title: "Track Subject",
                                  on: model.isSelectingSubject || model.trackingTime != nil) {
                             model.startSubjectSelection()
                         }
                         .help("Select Subject to Track – Deep Track (⌘T)")
                         .disabled(model.trackingTime != nil || !model.sourceKind.is360)
+                        MainTile(symbol: "diamond", title: "Add Keyframe", on: false) {
+                            model.addKeyframe()
+                        }
+                        .help("Add keyframe at the playhead (K)")
+                        .disabled(!model.sourceKind.is360)
                         MainTile(symbol: "arrow.counterclockwise", title: "Reset", on: false) {
                             model.requestReset()
                         }

@@ -156,9 +156,18 @@ final class SubjectTracker {
     private let width = 960
     private let height = 540
 
+    /// Outcome of a tracking run.
+    struct Result {
+        var points: [TrackPoint]
+        /// Source time where the subject was lost for good (nil: tracked to the end or stopped by the user).
+        var lostAt: Double?
+        /// How many times the subject was lost and found again.
+        var recoveries: Int
+    }
+
     func run(media m: LoadedMedia, from start: Double, subject: SubjectSelection,
-             progress: @escaping (Double) -> Void) async throws -> [TrackPoint] {
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<[TrackPoint], Error>) in
+             progress: @escaping (Double) -> Void) async throws -> Result {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Result, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     cont.resume(returning: try self.track(media: m, from: start, subject: subject, progress: progress))
@@ -170,7 +179,7 @@ final class SubjectTracker {
     }
 
     private func track(media m: LoadedMedia, from start: Double, subject: SubjectSelection,
-                       progress: (Double) -> Void) throws -> [TrackPoint] {
+                       progress: (Double) -> Void) throws -> Result {
         guard let renderer = Renderer(model: nil) else { throw ExportError.metal }
         renderer.fisheye = m.fisheye
 
@@ -231,32 +240,160 @@ final class SubjectTracker {
             return r
         }
 
+        // Appearance of the subject (Vision feature print), used to verify the tracker
+        // and to find the subject again after it was hidden or lost.
+        func featurePrint(_ box: CGRect) -> VNFeaturePrintObservation? {
+            let r = VNGenerateImageFeaturePrintRequest()
+            r.regionOfInterest = box.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            guard !r.regionOfInterest.isEmpty else { return nil }
+            try? VNImageRequestHandler(cvPixelBuffer: work, orientation: .up).perform([r])
+            return r.results?.first as? VNFeaturePrintObservation
+        }
+        func distance(_ a: VNFeaturePrintObservation?, _ b: VNFeaturePrintObservation?) -> Float? {
+            guard let a, let b else { return nil }
+            var d: Float = 0
+            do { try a.computeDistance(&d, to: b) } catch { return nil }
+            return d
+        }
+        func moved(_ box: CGRect, dx: CGFloat, dy: CGFloat) -> CGRect {
+            box.offsetBy(dx: dx, dy: dy)
+        }
+
         var handler = VNSequenceRequestHandler()
-        var request = makeRequest(centred(boxSize(subject.halfWidth, subject.halfHeight)))
+        let startBox = centred(boxSize(subject.halfWidth, subject.halfHeight))
+        var request = makeRequest(startBox)
         var points: [TrackPoint] = []
         var lowConfidence = 0
         var frameIndex = 0
+        var analysed = 0
         let step = m.fps > 40 ? 2 : 1          // analyse ~30 fps
+        let analysedFPS = max(1, Double(m.fps) / Double(step))
+
+        // Reference appearance + "how different is the background" scale, measured on the first frame.
+        var reference: VNFeaturePrintObservation?
+        /// Latest looks of the subject while it was tracked confidently (it changes with pose and light).
+        var recent: [VNFeaturePrintObservation] = []
+        var matchThreshold: Float = 0
+        var lastBox = startBox                 // last good box in the tracking camera
+        var lostSince: Double?                 // source time the subject went missing
+        var lostFrames = 0
+        var driftStrikes = 0
+        var recoveries = 0
+        var lostAt: Double?
+        let maxLostSeconds = 3.0               // keep searching this long before giving up
+        let verifyEvery = max(1, Int(analysedFPS))       // check identity ~once a second
+        let searchEvery = max(1, Int(analysedFPS / 5))   // search ~5 times a second while lost
+
+        func appearanceDistance(_ fp: VNFeaturePrintObservation?) -> Float? {
+            ([reference] + recent).compactMap { distance(fp, $0) }.min()
+        }
+        func appearanceDistance(_ box: CGRect) -> Float? { appearanceDistance(featurePrint(box)) }
+
+        /// Looks for the subject in the current tracking view. Returns its box if found.
+        func search() -> CGRect? {
+            guard matchThreshold > 0 else { return nil }
+            var candidates: [CGRect] = []
+            let w = lastBox.width, h = lastBox.height
+            // Salient objects in view, resized to the subject's last size.
+            let sal = VNGenerateObjectnessBasedSaliencyImageRequest()
+            try? VNImageRequestHandler(cvPixelBuffer: work, orientation: .up).perform([sal])
+            if let obs = (sal.results?.first as? VNSaliencyImageObservation)?.salientObjects {
+                for o in obs.prefix(6) {
+                    let b = o.boundingBox
+                    candidates.append(CGRect(x: b.midX - w / 2, y: b.midY - h / 2, width: w, height: h))
+                    if b.width < 0.8 && b.height < 0.8 { candidates.append(b) }
+                }
+            }
+            // A grid around where it was last seen.
+            for gy in -2...2 {
+                for gx in -2...2 {
+                    candidates.append(moved(lastBox, dx: CGFloat(gx) * w * 0.75, dy: CGFloat(gy) * h * 0.75))
+                }
+            }
+            var best: (box: CGRect, d: Float)?
+            for c in candidates {
+                let inView = c.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+                guard inView.width * inView.height > c.width * c.height * 0.6,
+                      let d = appearanceDistance(inView) else { continue }
+                if best == nil || d < best!.d { best = (inView, d) }
+            }
+            guard let best, best.d < matchThreshold else { return nil }
+            return best.box
+        }
 
         while !stopped, let sb = output.copyNextSampleBuffer() {
             frameIndex += 1
             if (frameIndex - 1) % step != 0 { continue }
             guard let src = CMSampleBufferGetImageBuffer(sb) else { continue }
             let t = CMSampleBufferGetPresentationTimeStamp(sb).seconds
+            analysed += 1
 
             renderer.render(view: cam, kind: m.kind, sourcePixelBuffer: src, into: work)
+
+            if reference == nil {
+                reference = featurePrint(startBox)
+                // Distance to nearby background patches sets the bar for "same subject".
+                let w = startBox.width, h = startBox.height
+                let bg = [(-1.6, 0.0), (1.6, 0.0), (0.0, -1.6), (0.0, 1.6)].compactMap { o -> Float? in
+                    let b = moved(startBox, dx: CGFloat(o.0) * w, dy: CGFloat(o.1) * h)
+                        .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+                    guard b.width > 0.02, b.height > 0.02 else { return nil }
+                    return distance(featurePrint(b), reference)
+                }
+                matchThreshold = (bg.min() ?? 0) * 0.65
+            }
+
+            // Subject missing: search for it every few frames, give up after `maxLostSeconds`.
+            if let since = lostSince {
+                lostFrames += 1
+                if t - since > maxLostSeconds {
+                    lostAt = since
+                    break
+                }
+                progress(t)
+                guard lostFrames % searchEvery == 0, let found = search() else { continue }
+                lostSince = nil
+                lostFrames = 0
+                driftStrikes = 0
+                lowConfidence = 0
+                recoveries += 1
+                handler = VNSequenceRequestHandler()
+                request = makeRequest(found)
+                lastBox = found
+                continue
+            }
+
             try handler.perform([request], on: work, orientation: .up)
-            guard let res = request.results?.first as? VNDetectedObjectObservation else { break }
+            guard let res = request.results?.first as? VNDetectedObjectObservation else {
+                lostSince = t
+                continue
+            }
 
             if res.confidence < 0.3 {
                 lowConfidence += 1
-                if lowConfidence > 20 { break }     // subject lost
+                if lowConfidence > 8 { lostSince = t; lowConfidence = 0 }   // subject lost: start searching
                 request.inputObservation = res
                 continue
             }
             lowConfidence = 0
 
             let bb = res.boundingBox
+            // About once a second, make sure we are still on the same subject (the tracker can
+            // "stick" to the background when the subject is covered).
+            if matchThreshold > 0, analysed % verifyEvery == 0, let fp = featurePrint(bb), let d = appearanceDistance(fp) {
+                if d > matchThreshold * 1.4 {
+                    driftStrikes += 1
+                    if driftStrikes >= 2 { lostSince = t; driftStrikes = 0; continue }
+                } else {
+                    driftStrikes = 0
+                    if res.confidence > 0.5 {
+                        recent.append(fp)
+                        if recent.count > 4 { recent.removeFirst() }
+                    }
+                }
+            }
+            lastBox = bb
+
             let nx = Float(bb.midX) * 2 - 1
             let ny = Float(bb.midY) * 2 - 1
             let (yaw, pitch) = yawPitch(of: cam.direction(ndcX: nx, ndcY: ny, aspect: aspect))
@@ -269,11 +406,15 @@ final class SubjectTracker {
                 cam.yaw = yaw
                 cam.pitch = pitch
                 handler = VNSequenceRequestHandler()
-                request = makeRequest(centred(CGSize(width: min(bb.width, 0.8), height: min(bb.height, 0.8))))
+                let box = centred(CGSize(width: min(bb.width, 0.8), height: min(bb.height, 0.8)))
+                request = makeRequest(box)
+                lastBox = box
             } else {
                 request.inputObservation = res
             }
         }
-        return TrackPoint.smoothed(points)
+        // Lost at the very end of the clip: not worth a warning.
+        if lostAt == nil, let since = lostSince, m.duration.seconds - since > 0.5 { lostAt = since }
+        return Result(points: TrackPoint.smoothed(points), lostAt: lostAt, recoveries: recoveries)
     }
 }

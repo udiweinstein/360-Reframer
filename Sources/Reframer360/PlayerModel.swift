@@ -778,10 +778,10 @@ final class PlayerModel: ObservableObject {
 
         Task {
             do {
-                let pts = try await job.run(media: m, from: start, subject: subject) { t in
+                let result = try await job.run(media: m, from: start, subject: subject) { t in
                     DispatchQueue.main.async { self.trackingTime = t }
                 }
-                await MainActor.run { self.finishTracking(pts, start: start) }
+                await MainActor.run { self.finishTracking(result, start: start) }
             } catch {
                 await MainActor.run {
                     self.tracker = nil
@@ -792,11 +792,12 @@ final class PlayerModel: ObservableObject {
         }
     }
 
-    private func finishTracking(_ pts: [TrackPoint], start: Double) {
+    private func finishTracking(_ result: SubjectTracker.Result, start: Double) {
         tracker = nil
         trackingTime = nil
+        let pts = result.points
         guard let last = pts.last else {
-            show("Could not lock on to the subject. Try a tighter box.")
+            show("Could not lock on to the subject. Try a tighter box.", seconds: 8)
             return
         }
         // Replace any older track in the same time range.
@@ -805,8 +806,17 @@ final class PlayerModel: ObservableObject {
         merged.sort { $0.time < $1.time }
         trackPath = merged
         if let m = media { TrackStore.save(trackPath, for: m.url) }
-        show("Deep Track: subject followed for \(String(format: "%.1f", last.time - start)) s")
-        if let t = editTimes(ofSource: start).first { seek(to: t, precise: true) }
+        let followed = String(format: "%.1f", last.time - start)
+        let refound = result.recoveries > 0 ? " (found it again \(result.recoveries)×)" : ""
+        if let lost = result.lostAt {
+            // Park the playhead where the subject was lost so the user can restart from there.
+            show("Deep Track lost the subject at \(formatTime(lost)) after \(followed) s\(refound). "
+                 + "Move to a frame where it is visible and press Track Subject (⌘T) again.", seconds: 12)
+            if let t = editTimes(ofSource: lost).first { seek(to: t, precise: true) }
+        } else {
+            show("Deep Track: subject followed for \(followed) s\(refound)")
+            if let t = editTimes(ofSource: start).first { seek(to: t, precise: true) }
+        }
     }
 
     func stopTracking() {
@@ -938,10 +948,10 @@ final class PlayerModel: ObservableObject {
 
     // MARK: - Status
 
-    func show(_ message: String) {
+    func show(_ message: String, seconds: Double = 4) {
         statusMessage = message
         let current = message
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             if self?.statusMessage == current { self?.statusMessage = nil }
         }
     }
