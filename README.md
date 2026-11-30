@@ -76,3 +76,11 @@ open "build/360 Reframer.app"
 ## הגדרות מהגרסה הקודמת
 
 האפליקציה נקראה קודם "MAX Player" ‏(`com.udiweinstein.maxplayer`). בפתיחה הראשונה ‏360 Reframer מעתיקה משם פעם אחת את הספרייה ואת מה שנשמר לכל קובץ: עריכות, ‏Keyframes, ‏Deep Track, עדשות ויחס מסך.
+
+## משוב ועדכונים
+
+- **‏Help ▸ Send Feedback…** פותח מייל חדש עם הגרסה של האפליקציה ושל macOS. הכתובת נקראת מהמפתח `FeedbackEmail` ב-`Resources/Info.plist`. אם המפתח לא מוגדר, נפתח דף ה-Issues ב-GitHub.
+- **‏360 Reframer ▸ Check for Updates…** בודק מול GitHub Releases אם יש גרסה חדשה יותר מזו שמותקנת.
+- כשהאפשרות "Check for Updates Automatically" מסומנת (ברירת המחדל), הבדיקה רצה גם בפתיחת האפליקציה, לכל היותר פעם ביום. היא מציגה הודעה רק אם יש גרסה חדשה, ואפשר לדלג על גרסה מסוימת.
+- הבדיקה שולחת בקשה אחת ל-`api.github.com`, בלי שום מידע על המשתמש.
+

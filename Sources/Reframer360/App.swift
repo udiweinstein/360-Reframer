@@ -18,6 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.deleteSelectedSegment()
             return nil
         }
+
+        // Quietly look for a newer release (at most once a day, can be turned off in the app menu).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { UpdateChecker.shared.checkOnLaunch() }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -31,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct Reframer360App: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = PlayerModel.shared
+    @StateObject private var updates = UpdateChecker.shared
 
     var body: some Scene {
         WindowGroup("360 Reframer") {
@@ -39,6 +43,15 @@ struct Reframer360App: App {
         }
         .windowToolbarStyle(.unified)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updates.checkNow() }
+                    .disabled(updates.isChecking)
+                Toggle("Check for Updates Automatically", isOn: $updates.automatic)
+            }
+            CommandGroup(replacing: .help) {
+                Button("Send Feedback…") { AppInfo.sendFeedback() }
+                Button("360 Reframer on GitHub") { NSWorkspace.shared.open(AppInfo.releasesPage) }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Open…") { model.showOpenPanel() }
                     .keyboardShortcut("o")
