@@ -19,6 +19,16 @@ open "build/360 Reframer.app"
 
 לפתיחה ב-Xcode: ‏`open Package.swift`‏ ואז Run.
 
+### גרסה להפצה (חתומה ועם Notarization)
+
+```bash
+./build.sh --release
+```
+
+הפקודה חותמת עם תעודת ‏Developer ID שב-Keychain, עם Hardened Runtime. היא שולחת את האפליקציה ל-notarization של Apple ומצמידה את האישור, יוצרת ‏`build/360-Reframer-<גרסה>.dmg`, שולחת גם אותו ל-notarization, ובסוף בודקת עם Gatekeeper. את קובץ ה-DMG אפשר להפיץ, ו-macOS יפתח אותו בלי אזהרות.
+
+דרישות: תעודת "Developer ID Application" ב-Keychain, ופרופיל של notarytool בשם `notary` (יוצרים אותו פעם אחת עם ‏`xcrun notarytool store-credentials "notary" --team-id <TEAM_ID>`). אפשר להחליף אותם עם המשתנים `SIGN_IDENTITY` ו-`NOTARY_PROFILE`. ההגשה הראשונה ל-Apple יכולה לקחת עד שעה, והבאות לוקחות בדרך כלל כמה דקות.
+
 ## מה יש
 
 - ספריית מדיה בצד שמאל עם תמונות ממוזערות (גרירת קבצים או תיקיית DCIM שלמה, ‏⌘O).
