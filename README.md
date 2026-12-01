@@ -4,6 +4,8 @@ Reframe 360° video on your Mac. Open GoPro MAX, Insta360 and DJI Osmo 360 files
 
 It works with regular videos too: turn a landscape clip into a vertical one and the crop follows your subject, so it never gets cut off.
 
+![360 Reframer following a wakeboarder in an Insta360 clip](docs/screenshot.png)
+
 **[Download the latest version](https://github.com/udiweinstein/360-Reframer/releases/latest)**: open the DMG and drag **360 Reframer** to Applications. The app is signed and notarized by Apple.
 
 Requires a Mac with Apple Silicon (M1 or later) and macOS 14 Sonoma or later.
