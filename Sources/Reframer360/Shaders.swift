@@ -13,7 +13,7 @@ struct Uniforms {
     float4x4 lensRot0; // world -> lens coordinates
     float4x4 lensRot1;
     float4 fish;      // half field of view of the image circle (rad)
-    float4 crop;      // regular video: crop centre x (% of width), y (% of height, + up)
+    float4 crop;      // regular video: crop centre x (% of width), y (% of height, + up), clockwise quarter turns
 };
 
 struct VOut {
@@ -136,6 +136,14 @@ static float4 dualfish_sample(texture2d<float> tex, sampler s, float3 d, float2 
     return mix(c0, c1, t);
 }
 
+// Regular video stored sideways (phone rotation flag): upright pixel -> stored pixel.
+static float2 upright_to_stored(float2 p, float2 L, int turns) {
+    if (turns == 1) return float2(p.y, L.x - p.x);          // shown rotated 90° clockwise
+    if (turns == 2) return float2(L.x - p.x, L.y - p.y);
+    if (turns == 3) return float2(L.y - p.y, p.x);          // shown rotated 90° counter-clockwise
+    return p;
+}
+
 static float4 equirect_sample(texture2d<float> tex, sampler s, float3 d) {
     float lon = atan2(d.x, -d.z);
     float lat = asin(clamp(d.y, -1.0f, 1.0f));
@@ -155,25 +163,28 @@ fragment float4 fmain(VOut in [[stage_in]],
     int proj = u.modes.x;
     int src = u.modes.y;
 
+    int turns = (src == 2) ? int(u.crop.z) : 0;
+    float2 L = (turns % 2 == 1) ? srcSize.yx : srcSize;   // upright size of a regular video
+
     if (src == 2 && proj != 3) {
         // Regular video: a crop window (see FlatCrop in Models.swift for the same rules).
-        float sw = srcSize.x, sh = srcSize.y;
+        float sw = L.x, sh = L.y;
         float ch = clamp(fov * 57.2957795f, 10.0f, 100.0f) * 0.01f * sh;
         float cw = ch * aspect;
         if (cw > sw) { cw = sw; ch = cw / aspect; }
         float cx = clamp(sw * (0.5f + u.crop.x * 0.01f), cw * 0.5f, sw - cw * 0.5f);
         float cy = clamp(sh * (0.5f - u.crop.y * 0.01f), ch * 0.5f, sh - ch * 0.5f);
         float2 p = float2(cx + ndc.x * cw * 0.5f, cy - ndc.y * ch * 0.5f);
-        return float4(tex.sample(sc, p / srcSize).rgb, 1.0);
+        return float4(tex.sample(sc, upright_to_stored(p, L, turns) / srcSize).rgb, 1.0);
     }
 
     if (src == 2 || proj == 3) {
-        float srcAspect = srcSize.x / srcSize.y;
+        float srcAspect = L.x / L.y;
         float2 q = ndc;
         if (aspect > srcAspect) q.x *= aspect / srcAspect; else q.y *= srcAspect / aspect;
         if (fabs(q.x) > 1.0f || fabs(q.y) > 1.0f) return float4(0.0, 0.0, 0.0, 1.0);
         float2 uv = float2(q.x * 0.5f + 0.5f, 0.5f - q.y * 0.5f);
-        return float4(tex.sample(sc, uv).rgb, 1.0);
+        return float4(tex.sample(sc, upright_to_stored(uv * L, L, turns) / srcSize).rgb, 1.0);
     }
 
     float3 d;

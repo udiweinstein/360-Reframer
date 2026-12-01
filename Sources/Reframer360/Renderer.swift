@@ -26,6 +26,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     weak var model: PlayerModel?
     /// Lens model used for dual-fisheye sources.
     var fisheye: FisheyeCalibration?
+    /// Regular video: clockwise quarter turns to show the frame upright.
+    var quarterTurns = 0
 
     private var frameTexture: MTLTexture?
     private var frameCVTexture: CVMetalTexture?
@@ -80,7 +82,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             lensRot0: m0,
             lensRot1: m1,
             fish: SIMD4<Float>(f.fov * .pi / 360, 0, 0, 0),
-            crop: SIMD4<Float>(view.yaw, view.pitch, 0, 0))
+            crop: SIMD4<Float>(view.yaw, view.pitch, Float(kind == .flat ? quarterTurns : 0), 0))
         enc.setRenderPipelineState(pipeline)
         enc.setFragmentTexture(texture, index: 0)
         enc.setFragmentBytes(&u, length: MemoryLayout<ShaderUniforms>.stride, index: 0)
@@ -100,6 +102,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
         model.tick()
         fisheye = model.fisheye
+        quarterTurns = model.media?.quarterTurns ?? 0
 
         if let out = model.videoOutput {
             let t = out.itemTime(forHostTime: CACurrentMediaTime())

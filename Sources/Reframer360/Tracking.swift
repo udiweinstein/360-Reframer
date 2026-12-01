@@ -182,6 +182,7 @@ final class SubjectTracker {
                        progress: (Double) -> Void) throws -> Result {
         guard let renderer = Renderer(model: nil) else { throw ExportError.metal }
         renderer.fisheye = m.fisheye
+        renderer.quarterTurns = m.quarterTurns
         // Regular video: Vision looks at the whole frame (scaled down, same shape); 360: a virtual tracking camera.
         let flat = m.kind == .flat
         var width = 960, height = 540

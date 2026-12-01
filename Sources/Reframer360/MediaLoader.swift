@@ -20,6 +20,10 @@ struct LoadedMedia {
     var secondTrackOffset: CGSize = .zero
     /// Lens model for dual-fisheye sources.
     var fisheye: FisheyeCalibration? = nil
+    /// Regular video recorded with a rotation flag (phones held upright): quarter turns clockwise
+    /// needed to show it the right way up (0–3). Decoded frames are not rotated; the shader does it,
+    /// and `trackSize` is already the upright size.
+    var quarterTurns: Int = 0
 
     /// DJI Osmo 360 recording (.OSV) or its proxy (.LRF).
     var isDJI: Bool { MediaLoader.djiExtensions.contains(url.pathExtension.lowercased()) }
@@ -224,11 +228,25 @@ enum MediaLoader {
         }
 
         let kind: SourceKind = abs(ratio - 2.0) < 0.02 ? .equirect : .flat
-        return LoadedMedia(url: url, playAsset: asset, videoComposition: nil,
-                           readerVideoTracks: [first], audioTrack: audio,
-                           audioChannels: channels, audioSampleRate: sampleRate,
-                           kind: kind, duration: duration, trackSize: size, fps: fps,
-                           codec: codec, fileSize: fileSize)
+        // Phones store upright clips as landscape frames plus a rotation flag.
+        var turns = 0
+        if kind == .flat, let t = try? await first.load(.preferredTransform) {
+            turns = quarterTurns(of: t)
+        }
+        let upright = turns % 2 == 1 ? CGSize(width: size.height, height: size.width) : size
+        var m = LoadedMedia(url: url, playAsset: asset, videoComposition: nil,
+                            readerVideoTracks: [first], audioTrack: audio,
+                            audioChannels: channels, audioSampleRate: sampleRate,
+                            kind: kind, duration: duration, trackSize: upright, fps: fps,
+                            codec: codec, fileSize: fileSize)
+        m.quarterTurns = turns
+        return m
+    }
+
+    /// Clockwise quarter turns encoded in a track's preferredTransform (rotation only).
+    static func quarterTurns(of t: CGAffineTransform) -> Int {
+        let deg = atan2(t.b, t.a) * 180 / .pi
+        return ((Int((deg / 90).rounded()) % 4) + 4) % 4
     }
 
     /// Two streams composited into one canvas; the second one moved by `offset`.

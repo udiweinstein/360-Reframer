@@ -96,6 +96,7 @@ final class Exporter {
              to url: URL, progress: @escaping (Double) -> Void) async throws {
         guard let renderer = Renderer(model: nil) else { throw ExportError.metal }
         renderer.fisheye = m.fisheye
+        renderer.quarterTurns = m.quarterTurns
         try? FileManager.default.removeItem(at: url)
 
         let reader = try AVAssetReader(asset: m.playAsset)

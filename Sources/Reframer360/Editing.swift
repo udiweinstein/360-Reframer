@@ -162,6 +162,7 @@ extension MediaLoader {
                               codec: m.codec, fileSize: m.fileSize)
         out.secondTrackOffset = m.secondTrackOffset
         out.fisheye = m.fisheye
+        out.quarterTurns = m.quarterTurns
         return out
     }
 }

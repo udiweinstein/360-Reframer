@@ -919,10 +919,11 @@ final class PlayerModel: ObservableObject {
         guard let m = media, let r = renderer else { return }
         var w = 3840, h = 2160
         if view.projection == .raw {
-            if let s = r.currentFrameSize { w = Int(s.width); h = Int(s.height) }
+            if m.kind == .flat { w = Int(m.trackSize.width); h = Int(m.trackSize.height) }   // upright size
+            else if let s = r.currentFrameSize { w = Int(s.width); h = Int(s.height) }
         } else if m.kind == .flat {
             // Full resolution of the crop.
-            let c = FlatCrop.rect(view, aspect: frameFormat.ratio, source: r.currentFrameSize ?? m.trackSize)
+            let c = FlatCrop.rect(view, aspect: frameFormat.ratio, source: m.trackSize)
             w = max(2, Int(c.width.rounded() / 2) * 2); h = max(2, Int(c.height.rounded() / 2) * 2)
         } else if view.projection == .equirect {
             w = 5376; h = 2688
