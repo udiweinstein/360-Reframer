@@ -23,6 +23,8 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var clipboard: EditSegment?
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
+    /// Horizontal zoom of the clip strip (1 = whole edit fits the width).
+    @Published var timelineZoom: Double = 1
     @Published var dragSegmentID: UUID?
     @Published var dragOffset: CGFloat = 0
     private var foreignPaths: [URL: SourcePaths] = [:]

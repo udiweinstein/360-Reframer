@@ -249,67 +249,70 @@ struct TransportBar: View {
     @ObservedObject var model: PlayerModel
 
     var body: some View {
-        VStack(spacing: 8) {
-            ScrubBar(model: model)
-            EditRow(model: model)
-            HStack(spacing: 16) {
-                Text(formatTime(model.currentTime))
-                    .font(.system(.callout, design: .monospaced))
-                    .frame(width: 72, alignment: .leading)
-                Spacer()
-                Group {
-                    Button { model.addKeyframe() } label: { Image(systemName: "diamond") }
-                        .help("Add keyframe (K)")
-                        .disabled(!model.sourceKind.is360)
-                    Button { model.stepFrame(-1) } label: { Image(systemName: "backward.frame.fill") }
-                        .help("Previous frame (←)")
-                    Button { model.goToStart() } label: { Image(systemName: "backward.end.fill") }
-                        .help("Go to start (Home)")
-                    Button { model.skip(-5) } label: { Image(systemName: "gobackward.5") }
-                    Button { model.togglePlay() } label: {
-                        Image(systemName: model.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 34))
-                            .foregroundStyle(goproBlue)
+        VStack(spacing: 0) {
+            Divider()
+            EditBar(model: model)
+            Divider()
+            VStack(spacing: 8) {
+                ScrubBar(model: model)
+                ZoomableClipStrip(model: model)
+                HStack(spacing: 16) {
+                    Group {
+                        Button { model.addKeyframe() } label: { Image(systemName: "diamond") }
+                            .help("Add keyframe (K)")
+                            .disabled(!model.sourceKind.is360)
+                        Button { model.stepFrame(-1) } label: { Image(systemName: "backward.frame.fill") }
+                            .help("Previous frame (←)")
+                        Button { model.goToStart() } label: { Image(systemName: "backward.end.fill") }
+                            .help("Go to start (Home)")
+                        Button { model.skip(-5) } label: { Image(systemName: "gobackward.5") }
+                            .help("Back 5 s (⇧←)")
+                        Button { model.skip(5) } label: { Image(systemName: "goforward.5") }
+                            .help("Forward 5 s (⇧→)")
+                        Button { model.goToEnd() } label: { Image(systemName: "forward.end.fill") }
+                            .help("Go to end (End)")
+                        Button { model.stepFrame(1) } label: { Image(systemName: "forward.frame.fill") }
+                            .help("Next frame (→)")
+                        Button { model.loop.toggle() } label: {
+                            Image(systemName: "repeat").foregroundStyle(model.loop ? goproBlue : .primary)
+                        }
+                        .help("Loop (⌘L)")
                     }
-                    .help("Play / Pause (Space)")
-                    Button { model.skip(5) } label: { Image(systemName: "goforward.5") }
-                    Button { model.goToEnd() } label: { Image(systemName: "forward.end.fill") }
-                        .help("Go to end (End)")
-                    Button { model.stepFrame(1) } label: { Image(systemName: "forward.frame.fill") }
-                        .help("Next frame (→)")
-                    Button { model.loop.toggle() } label: {
-                        Image(systemName: "repeat").foregroundStyle(model.loop ? goproBlue : .primary)
+                    .font(.system(size: 15))
+                    .disabled(model.media == nil)
+                    Spacer()
+                    Menu {
+                        ForEach([0.25, 0.5, 1.0, 1.5, 2.0, 4.0], id: \.self) { r in
+                            Button("\(r, specifier: "%g")×") { model.setRate(Float(r)) }
+                        }
+                    } label: {
+                        Text("\(Double(model.rate), specifier: "%g")×").font(.callout.monospacedDigit())
                     }
-                    .help("Loop")
-                }
-                .font(.system(size: 16))
-                .disabled(model.media == nil)
-                Spacer()
-                Menu {
-                    ForEach([0.25, 0.5, 1.0, 1.5, 2.0, 4.0], id: \.self) { r in
-                        Button("\(r, specifier: "%g")×") { model.setRate(Float(r)) }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("Playback speed")
+                    Button { model.muted.toggle() } label: {
+                        Image(systemName: model.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                     }
-                } label: {
-                    Text("\(Double(model.rate), specifier: "%g")×").font(.callout.monospacedDigit())
+                    .help("Mute")
+                    Slider(value: $model.volume, in: 0...1).frame(width: 80)
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                Button { model.muted.toggle() } label: {
-                    Image(systemName: model.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                }
-                Slider(value: $model.volume, in: 0...1).frame(width: 80)
-                Text(formatTime(model.duration))
-                    .font(.system(.callout, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 72, alignment: .trailing)
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 10)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 10)
         .background(Color(white: 0.105))
     }
+}
+
+/// "0:08.90": minutes, seconds and hundredths (hours added when needed).
+func formatTimecode(_ s: Double) -> String {
+    guard s.isFinite, s >= 0 else { return "0:00.00" }
+    let cs = Int((s * 100).rounded(.down))
+    let h = cs / 360_000, m = (cs / 6000) % 60, sec = (cs / 100) % 60, c = cs % 100
+    return h > 0 ? String(format: "%d:%02d:%02d.%02d", h, m, sec, c) : String(format: "%d:%02d.%02d", m, sec, c)
 }
 
 struct ScrubBar: View {
@@ -734,43 +737,93 @@ struct FormatPicker: View {
 
 // MARK: - Editing (clip strip + tools)
 
-struct EditRow: View {
+/// Edit tools in one row: standard bordered buttons with title + icon (same look as Cutter).
+struct EditBar: View {
     @ObservedObject var model: PlayerModel
 
     var body: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 12) {
-                Button { model.splitAtPlayhead() } label: { Image(systemName: "scissors") }
-                    .help("Split clip at playhead (⌘B)")
-                Button { model.deleteSelectedSegment() } label: { Image(systemName: "trash") }
-                    .help("Delete selected clip (⌫)")
-                    .disabled(model.selectedSegmentID == nil)
-                Button { model.copySelectedSegment() } label: { Image(systemName: "doc.on.doc") }
-                    .help("Copy selected clip (⌘C)")
-                    .disabled(model.selectedSegmentID == nil)
-                Button { model.pasteSegment() } label: { Image(systemName: "doc.on.clipboard") }
-                    .help(model.clipboard.map { "Paste \(formatTime($0.duration)) from \($0.url?.lastPathComponent ?? "") at playhead (⌘V)" } ?? "Paste clip at playhead (⌘V)")
-                    .disabled(model.clipboard == nil)
-                Button { model.moveSelectedSegment(by: -1) } label: { Image(systemName: "arrow.left.to.line") }
-                    .help("Move clip left (⌥⌘←)")
-                    .disabled(model.selectedSegmentID == nil)
-                Button { model.moveSelectedSegment(by: 1) } label: { Image(systemName: "arrow.right.to.line") }
-                    .help("Move clip right (⌥⌘→)")
-                    .disabled(model.selectedSegmentID == nil)
-                Divider().frame(height: 16)
-                Button { model.undoEdit() } label: { Image(systemName: "arrow.uturn.backward") }
-                    .help("Undo (⌘Z)")
-                    .disabled(!model.canUndo)
-                Button { model.redoEdit() } label: { Image(systemName: "arrow.uturn.forward") }
-                    .help("Redo (⇧⌘Z)")
-                    .disabled(!model.canRedo)
-                Button { model.requestReset() } label: { Image(systemName: "arrow.counterclockwise.circle") }
-                    .help("Reset / revert to the original file…")
-            }
-            .font(.system(size: 14))
-            .buttonStyle(.plain)
-            ClipStrip(model: model)
+        // Titles + icons when the window is wide enough, icons only when it is not.
+        ViewThatFits(in: .horizontal) {
+            row(titles: true)
+            row(titles: false)
         }
+        .disabled(model.media == nil)
+        .padding(.horizontal, 12).padding(.vertical, 7)
+    }
+
+    @ViewBuilder
+    private func row(titles: Bool) -> some View {
+        let bar = HStack(spacing: 10) {
+            Button { model.togglePlay() } label: {
+                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill").frame(width: 18)
+            }
+            .help("Play / Pause (Space)")
+            Text("\(formatTimecode(model.currentTime)) / \(formatTimecode(model.duration))")
+                .monospacedDigit().foregroundStyle(.secondary)
+                .lineLimit(1).fixedSize()
+            Divider().frame(height: 18)
+            Button { model.splitAtPlayhead() } label: { Label("Split", systemImage: "scissors") }
+                .help("Split at playhead (⌘B)")
+            Button { model.cutSelectedSegment() } label: { Label("Cut", systemImage: "scissors.badge.ellipsis") }
+                .help("Cut clip (⌘X)")
+                .disabled(model.selectedSegmentID == nil)
+            Button { model.copySelectedSegment() } label: { Label("Copy", systemImage: "doc.on.doc") }
+                .help("Copy clip (⌘C)")
+                .disabled(model.selectedSegmentID == nil)
+            Button { model.pasteSegment() } label: { Label("Paste", systemImage: "doc.on.clipboard") }
+                .help(model.clipboard.map { "Paste \(formatTime($0.duration))\($0.url.map { " from " + $0.lastPathComponent } ?? "") at playhead (⌘V)" }
+                      ?? "Paste at playhead (⌘V)")
+                .disabled(model.clipboard == nil)
+            Button { model.deleteSelectedSegment() } label: { Label("Delete", systemImage: "trash") }
+                .help("Delete clip (⌫)")
+                .disabled(model.selectedSegmentID == nil)
+            Button { model.moveSelectedSegment(by: -1) } label: { Image(systemName: "arrow.left.to.line") }
+                .help("Move clip left (⌘⌥←)")
+                .disabled(model.selectedSegmentID == nil)
+            Button { model.moveSelectedSegment(by: 1) } label: { Image(systemName: "arrow.right.to.line") }
+                .help("Move clip right (⌘⌥→)")
+                .disabled(model.selectedSegmentID == nil)
+            Divider().frame(height: 18)
+            Button { model.undoEdit() } label: { Image(systemName: "arrow.uturn.backward") }
+                .help("Undo (⌘Z)")
+                .disabled(!model.canUndo)
+            Button { model.redoEdit() } label: { Image(systemName: "arrow.uturn.forward") }
+                .help("Redo (⇧⌘Z)")
+                .disabled(!model.canRedo)
+            Spacer()
+            Image(systemName: "minus.magnifyingglass").foregroundStyle(.secondary)
+            Slider(value: $model.timelineZoom, in: 1...12).frame(width: titles ? 120 : 80)
+                .help("Zoom the clip strip")
+            Image(systemName: "plus.magnifyingglass").foregroundStyle(.secondary)
+        }
+        if titles { bar.labelStyle(.titleAndIcon) } else { bar.labelStyle(.iconOnly) }
+    }
+}
+
+/// The clip strip, widened by the zoom slider and scrollable; follows the playhead.
+struct ZoomableClipStrip: View {
+    @ObservedObject var model: PlayerModel
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width * CGFloat(model.timelineZoom)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: model.timelineZoom > 1.01) {
+                    ZStack(alignment: .topLeading) {
+                        ClipStrip(model: model).frame(width: width, height: 24)
+                        // Invisible anchor at the playhead, used to keep it in view.
+                        let x = width * CGFloat(min(1, model.currentTime / max(model.duration, 0.001)))
+                        Color.clear.frame(width: 1, height: 1).offset(x: x).id("playhead")
+                    }
+                }
+                .onChange(of: model.currentTime) { _, _ in
+                    guard model.timelineZoom > 1.01, model.dragSegmentID == nil else { return }
+                    proxy.scrollTo("playhead", anchor: .center)
+                }
+                .onChange(of: model.timelineZoom) { _, _ in proxy.scrollTo("playhead", anchor: .center) }
+            }
+        }
+        .frame(height: 24 + (model.timelineZoom > 1.01 ? 10 : 0))
         .disabled(model.media == nil)
     }
 }
