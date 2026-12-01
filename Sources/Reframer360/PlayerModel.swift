@@ -66,9 +66,26 @@ final class PlayerModel: ObservableObject {
 
     /// Aspect ratio the viewer is constrained to (nil = fill the window).
     var frameAspect: CGFloat? {
-        guard media != nil, sourceKind.is360,
-              view.projection == .reframe || view.projection == .tinyPlanet else { return nil }
+        guard media != nil else { return nil }
+        if isFlat { return view.projection == .raw ? nil : frameFormat.ratio }
+        guard view.projection == .reframe || view.projection == .tinyPlanet else { return nil }
         return frameFormat.ratio
+    }
+
+    /// Regular (non-360) video: reframing means cropping (see FlatCrop).
+    var isFlat: Bool { media != nil && sourceKind == .flat }
+
+    /// Size of one source frame (regular video: the video's own size).
+    var sourceSize: CGSize { media?.trackSize ?? .zero }
+
+    /// Range of the Field of View / Zoom value for the current source and projection.
+    var fovRange: ClosedRange<Float> { isFlat ? FlatCrop.zoomRange : view.projection.fovRange }
+
+    /// Keeps a regular video's crop inside the frame.
+    private func clampFlatView() {
+        guard isFlat, view.projection != .raw else { return }
+        let c = FlatCrop.clamped(view, aspect: frameFormat.ratio, source: sourceSize)
+        if c != view { view = c }
     }
     @Published var exportProgress: Double?
     @Published var statusMessage: String?
@@ -239,7 +256,9 @@ final class PlayerModel: ObservableObject {
         fisheye = m.kind == .dualFisheye ? (FisheyeStore.load(m.url) ?? m.fisheye) : nil
         keyframes = KeyframeStore.load(m.url)
         trackPath = TrackStore.load(m.url)
-        frameFormat = FrameFormatStore.load(m.url)
+        // Regular videos start in the format closest to their own shape (a 9:16 phone clip stays 9:16).
+        frameFormat = m.kind == .flat ? (FrameFormatStore.saved(m.url) ?? FlatCrop.nearestFormat(to: m.trackSize))
+                                      : FrameFormatStore.load(m.url)
         isSelectingSubject = false
         selectionRect = nil
         var segs = EditStore.load(m.url) ?? [EditSegment(start: 0, end: m.duration.seconds)]
@@ -655,7 +674,16 @@ final class PlayerModel: ObservableObject {
     }
 
     func drag(dx: Float, dy: Float, viewHeight: Float) {
-        guard sourceKind.is360, view.projection != .raw else { return }
+        guard media != nil, view.projection != .raw else { return }
+        if isFlat {
+            // Move the crop with the mouse: one viewer point = one point of the crop.
+            let crop = FlatCrop.rect(view, aspect: frameFormat.ratio, source: sourceSize)
+            let pxPerPoint = Float(crop.height) / max(viewHeight, 1)
+            view.yaw -= dx * pxPerPoint / Float(max(sourceSize.width, 1)) * 100
+            view.pitch += dy * pxPerPoint / Float(max(sourceSize.height, 1)) * 100
+            clampFlatView()
+            return
+        }
         let k: Float
         switch view.projection {
         case .reframe: k = view.fov / max(viewHeight, 1)
@@ -667,19 +695,37 @@ final class PlayerModel: ObservableObject {
     }
 
     func zoom(by delta: Float) {
-        guard sourceKind.is360 else { return }
+        guard media != nil, view.projection != .raw else { return }
+        if isFlat {
+            view.fov -= delta * 0.6
+            clampFlatView()
+            return
+        }
         let r = view.projection.fovRange
         view.fov = min(r.upperBound, max(r.lowerBound, view.fov - delta))
     }
 
     func setProjection(_ p: Projection) {
         guard p != view.projection else { return }
+        if isFlat {
+            // A regular video can be cropped (Reframe) or shown whole (Raw); the 360 views don't apply.
+            guard p == .reframe || p == .raw else { return show("\(p.title) is only for 360° video.") }
+            view.projection = p
+            return
+        }
         view.projection = p
         view.fov = p.defaultFOV
         if p == .tinyPlanet { view.pitch = 0 }
     }
 
     func resetView() {
+        if isFlat {
+            let p = view.projection
+            view = ViewParams()
+            view.projection = p
+            clampFlatView()
+            return
+        }
         let p = view.projection
         view = ViewParams()
         view.projection = p
@@ -689,7 +735,7 @@ final class PlayerModel: ObservableObject {
     // MARK: - Keyframes
 
     func addKeyframe() {
-        guard media != nil, sourceKind.is360 else { return }
+        guard media != nil else { return }
         if let f = EditList.locateSource(segments, editTime: playheadEditTime).url {
             return show("This clip comes from \(f.lastPathComponent) – open that file to add keyframes to it.")
         }
@@ -735,7 +781,7 @@ final class PlayerModel: ObservableObject {
     // MARK: - Deep Track
 
     func startSubjectSelection() {
-        guard media != nil, sourceKind.is360, trackingTime == nil else { return }
+        guard media != nil, trackingTime == nil else { return }
         if let f = EditList.locateSource(segments, editTime: playheadEditTime).url {
             return show("This clip comes from \(f.lastPathComponent) – open that file to track in it.")
         }
@@ -757,6 +803,21 @@ final class PlayerModel: ObservableObject {
         guard var m = media, size.width > 0, size.height > 0, rect.width > 6, rect.height > 6 else { return }
         m.fisheye = fisheye
 
+        if m.kind == .flat {
+            // Regular video: the box is inside the crop shown in the viewer; convert it to the whole frame.
+            let src = m.trackSize
+            let crop = FlatCrop.rect(view, aspect: size.width / size.height, source: src)
+            let sx = crop.minX + rect.midX / size.width * crop.width
+            let sy = crop.minY + rect.midY / size.height * crop.height
+            let subject = SubjectSelection(yaw: Float((sx / src.width - 0.5) * 100),
+                                           pitch: Float((0.5 - sy / src.height) * 100),
+                                           halfWidth: Float(rect.width / size.width * crop.width / src.width / 2),
+                                           halfHeight: Float(rect.height / size.height * crop.height / src.height / 2),
+                                           frac: 0)
+            startTracker(media: m, subject: subject)
+            return
+        }
+
         let aspect = Float(size.width / size.height)
         func ndc(_ p: CGPoint) -> (Float, Float) {
             (Float(p.x / size.width) * 2 - 1, 1 - Float(p.y / size.height) * 2)
@@ -772,13 +833,18 @@ final class PlayerModel: ObservableObject {
         let tanFov = tan(view.fov * .pi / 360)
         let frac = sqrt(tan(halfW) * tan(halfH)) / max(tanFov, 0.0001)
         let subject = SubjectSelection(yaw: yaw, pitch: pitch, halfWidth: halfW, halfHeight: halfH, frac: frac)
+        startTracker(media: m, subject: subject)
+    }
 
+    private func startTracker(media m: LoadedMedia, subject: SubjectSelection) {
+        let yaw = subject.yaw, pitch = subject.pitch
         let start = sourceTime(playheadEditTime)
         let job = SubjectTracker()
         tracker = job
         trackingTime = start
         view.yaw = yaw
         view.pitch = pitch
+        clampFlatView()
 
         Task {
             do {
@@ -852,8 +918,12 @@ final class PlayerModel: ObservableObject {
     func saveSnapshot() {
         guard let m = media, let r = renderer else { return }
         var w = 3840, h = 2160
-        if !m.kind.is360 || view.projection == .raw {
+        if view.projection == .raw {
             if let s = r.currentFrameSize { w = Int(s.width); h = Int(s.height) }
+        } else if m.kind == .flat {
+            // Full resolution of the crop.
+            let c = FlatCrop.rect(view, aspect: frameFormat.ratio, source: r.currentFrameSize ?? m.trackSize)
+            w = max(2, Int(c.width.rounded() / 2) * 2); h = max(2, Int(c.height.rounded() / 2) * 2)
         } else if view.projection == .equirect {
             w = 5376; h = 2688
         } else {
@@ -908,7 +978,7 @@ final class PlayerModel: ObservableObject {
         m.fisheye = fisheye
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.mpeg4Movie]
-        let fmt = preset.isEquirect || !m.kind.is360 ? "" : "-" + frameFormat.title.replacingOccurrences(of: ":", with: "x")
+        let fmt = preset.isEquirect || view.projection == .raw ? "" : "-" + frameFormat.title.replacingOccurrences(of: ":", with: "x")
         panel.nameFieldStringValue = "\(m.url.deletingPathExtension().lastPathComponent)\(clipSuffix)-\(preset.fileSuffix)\(fmt).mp4"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         player.pause()

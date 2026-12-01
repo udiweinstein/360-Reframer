@@ -13,6 +13,7 @@ struct Uniforms {
     float4x4 lensRot0; // world -> lens coordinates
     float4x4 lensRot1;
     float4 fish;      // half field of view of the image circle (rad)
+    float4 crop;      // regular video: crop centre x (% of width), y (% of height, + up)
 };
 
 struct VOut {
@@ -153,6 +154,18 @@ fragment float4 fmain(VOut in [[stage_in]],
     float2 srcSize = u.params.zw;
     int proj = u.modes.x;
     int src = u.modes.y;
+
+    if (src == 2 && proj != 3) {
+        // Regular video: a crop window (see FlatCrop in Models.swift for the same rules).
+        float sw = srcSize.x, sh = srcSize.y;
+        float ch = clamp(fov * 57.2957795f, 10.0f, 100.0f) * 0.01f * sh;
+        float cw = ch * aspect;
+        if (cw > sw) { cw = sw; ch = cw / aspect; }
+        float cx = clamp(sw * (0.5f + u.crop.x * 0.01f), cw * 0.5f, sw - cw * 0.5f);
+        float cy = clamp(sh * (0.5f - u.crop.y * 0.01f), ch * 0.5f, sh - ch * 0.5f);
+        float2 p = float2(cx + ndc.x * cw * 0.5f, cy - ndc.y * ch * 0.5f);
+        return float4(tex.sample(sc, p / srcSize).rgb, 1.0);
+    }
 
     if (src == 2 || proj == 3) {
         float srcAspect = srcSize.x / srcSize.y;

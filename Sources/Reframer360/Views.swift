@@ -126,13 +126,16 @@ struct ViewerOverlay: View {
                 ProgressView().controlSize(.large)
             }
 
-            if model.media != nil && model.sourceKind.is360 {
+            if model.media != nil {
                 VStack {
                     HStack {
                         HStack(spacing: 6) {
                             Image(systemName: model.view.projection.symbol)
                             Text(model.view.projection.title)
-                            if model.view.projection == .reframe || model.view.projection == .tinyPlanet {
+                            if model.isFlat && model.view.projection == .reframe {
+                                Text("· \(String(format: "%.1f", 100 / max(model.view.fov, 1)))×").foregroundStyle(.secondary)
+                                Text("· \(model.frameFormat.title)").foregroundStyle(.secondary)
+                            } else if model.view.projection == .reframe || model.view.projection == .tinyPlanet {
                                 Text("· \(Int(model.view.fov))°").foregroundStyle(.secondary)
                                 Text("· \(model.frameFormat.title)").foregroundStyle(.secondary)
                             }
@@ -260,7 +263,7 @@ struct TransportBar: View {
                     Group {
                         Button { model.addKeyframe() } label: { Image(systemName: "diamond") }
                             .help("Add keyframe (K)")
-                            .disabled(!model.sourceKind.is360)
+                            .disabled(model.media == nil)
                         Button { model.stepFrame(-1) } label: { Image(systemName: "backward.frame.fill") }
                             .help("Previous frame (←)")
                         Button { model.goToStart() } label: { Image(systemName: "backward.end.fill") }
@@ -376,12 +379,12 @@ struct InspectorView: View {
                             model.startSubjectSelection()
                         }
                         .help("Select Subject to Track – Deep Track (⌘T)")
-                        .disabled(model.trackingTime != nil || !model.sourceKind.is360)
+                        .disabled(model.trackingTime != nil || model.media == nil)
                         MainTile(symbol: "diamond", title: "Add Keyframe", on: false) {
                             model.addKeyframe()
                         }
                         .help("Add keyframe at the playhead (K)")
-                        .disabled(!model.sourceKind.is360)
+                        .disabled(model.media == nil)
                         MainTile(symbol: "arrow.counterclockwise", title: "Reset", on: false) {
                             model.requestReset()
                         }
@@ -398,8 +401,8 @@ struct InspectorView: View {
                     }
                     .help("Export video (⌘E)")
                     .disabled(model.media == nil || model.exportProgress != nil)
-                    if !model.sourceKind.is360 && model.media != nil {
-                        Text("Standard (non-360) video.").font(.caption).foregroundStyle(.secondary)
+                    if model.isFlat {
+                        Text("Regular video: pick a frame, drag to move the crop, scroll to zoom. Lens ▸ Raw shows the whole frame.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
 
@@ -407,21 +410,27 @@ struct InspectorView: View {
                     FormatPicker(model: model)
                     Text(model.frameFormat.subtitle).font(.caption).foregroundStyle(.secondary)
                 }
-                .disabled(!model.sourceKind.is360)
+                .disabled(model.media == nil)
 
                 InspectorSection(title: "REFRAME", collapsible: true) {
                     Group {
-                    ValueSlider(model: model, title: "Pan (Yaw)", value: $model.view.yaw, range: -180...180)
-                    ValueSlider(model: model, title: "Tilt (Pitch)", value: $model.view.pitch, range: -90...90)
-                    ValueSlider(model: model, title: "Roll", value: $model.view.roll, range: -180...180)
-                    ValueSlider(model: model, title: "Field of View", value: $model.view.fov, range: model.view.projection.fovRange)
+                    if model.isFlat {
+                        ValueSlider(model: model, title: "Pan", value: $model.view.yaw, range: -50...50, unit: "%")
+                        ValueSlider(model: model, title: "Tilt", value: $model.view.pitch, range: -50...50, unit: "%")
+                        ValueSlider(model: model, title: "Crop height", value: $model.view.fov, range: model.fovRange, unit: "%")
+                    } else {
+                        ValueSlider(model: model, title: "Pan (Yaw)", value: $model.view.yaw, range: -180...180)
+                        ValueSlider(model: model, title: "Tilt (Pitch)", value: $model.view.pitch, range: -90...90)
+                        ValueSlider(model: model, title: "Roll", value: $model.view.roll, range: -180...180)
+                        ValueSlider(model: model, title: "Field of View", value: $model.view.fov, range: model.view.projection.fovRange)
+                    }
                     HStack {
                         Button("Reset View") { model.resetView() }
                         Spacer()
                         Text("Drag · scroll to zoom").font(.caption2).foregroundStyle(.secondary)
                     }
                     }
-                    .disabled(!model.sourceKind.is360 || model.view.projection == .raw)
+                    .disabled(model.media == nil || model.view.projection == .raw)
                 }
 
                 if !model.keyframes.isEmpty {
@@ -550,13 +559,14 @@ struct ValueSlider: View {
     let title: String
     @Binding var value: Float
     let range: ClosedRange<Float>
+    var unit: String = "°"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(title).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Text("\(Int(value.rounded()))°").font(.caption.monospacedDigit())
+                Text("\(Int(value.rounded()))\(unit)").font(.caption.monospacedDigit())
             }
             Slider(value: $value, in: range, onEditingChanged: { editing in
                 model.isInteracting = editing
@@ -612,7 +622,7 @@ struct ExportSheet: View {
                 }
                 .buttonStyle(.plain)
             }
-            if !preset.isEquirect && model.sourceKind.is360 {
+            if !preset.isEquirect && model.view.projection != .raw {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Frame").font(.caption.weight(.bold)).foregroundStyle(.secondary)
                     FormatPicker(model: model)

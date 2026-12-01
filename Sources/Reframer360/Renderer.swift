@@ -15,6 +15,7 @@ struct ShaderUniforms {
     var lensRot0: simd_float4x4
     var lensRot1: simd_float4x4
     var fish: SIMD4<Float>
+    var crop: SIMD4<Float>
 }
 
 final class Renderer: NSObject, MTKViewDelegate {
@@ -78,7 +79,8 @@ final class Renderer: NSObject, MTKViewDelegate {
             lens1: SIMD4<Float>(f.c1x, f.c1y, f.r1, 0),
             lensRot0: m0,
             lensRot1: m1,
-            fish: SIMD4<Float>(f.fov * .pi / 360, 0, 0, 0))
+            fish: SIMD4<Float>(f.fov * .pi / 360, 0, 0, 0),
+            crop: SIMD4<Float>(view.yaw, view.pitch, 0, 0))
         enc.setRenderPipelineState(pipeline)
         enc.setFragmentTexture(texture, index: 0)
         enc.setFragmentBytes(&u, length: MemoryLayout<ShaderUniforms>.stride, index: 0)

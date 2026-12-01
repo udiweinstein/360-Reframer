@@ -193,10 +193,56 @@ enum FrameFormat: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+/// Reframing a regular (non-360) video = moving a crop window over the frame.
+/// The view's values get a linear meaning for these sources:
+///   yaw   – crop centre, % of the source width from the middle (+ = right)
+///   pitch – crop centre, % of the source height from the middle (+ = up)
+///   fov   – crop height, % of the source height (100 = full height)
+/// The crop always stays inside the frame (the shader applies the same rules).
+enum FlatCrop {
+    static let zoomRange: ClosedRange<Float> = 10...100
+
+    /// Crop rectangle in source pixels (top-left origin) for an output of `aspect` (w/h).
+    static func rect(_ v: ViewParams, aspect: CGFloat, source s: CGSize) -> CGRect {
+        guard s.width > 0, s.height > 0, aspect > 0 else { return .zero }
+        var h = CGFloat(min(max(v.fov, zoomRange.lowerBound), zoomRange.upperBound)) / 100 * s.height
+        var w = h * aspect
+        if w > s.width { w = s.width; h = w / aspect }
+        var cx = s.width * (0.5 + CGFloat(v.yaw) / 100)
+        var cy = s.height * (0.5 - CGFloat(v.pitch) / 100)
+        cx = min(max(cx, w / 2), s.width - w / 2)
+        cy = min(max(cy, h / 2), s.height - h / 2)
+        return CGRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h)
+    }
+
+    /// Keeps the stored values inside what the crop can actually reach (so dragging past an edge doesn't build up).
+    static func clamped(_ v: ViewParams, aspect: CGFloat, source s: CGSize) -> ViewParams {
+        guard s.width > 0, s.height > 0, aspect > 0 else { return v }
+        var out = v
+        let maxFov = Float(min(100, s.width / aspect / s.height * 100))
+        out.fov = min(max(v.fov, zoomRange.lowerBound), max(zoomRange.lowerBound, maxFov))
+        let r = rect(out, aspect: aspect, source: s)
+        out.yaw = Float((r.midX / s.width - 0.5) * 100)
+        out.pitch = Float((0.5 - r.midY / s.height) * 100)
+        out.roll = 0
+        return out
+    }
+
+    /// The frame format closest to the video's own shape (default for regular videos).
+    static func nearestFormat(to size: CGSize) -> FrameFormat {
+        guard size.height > 0 else { return .landscape169 }
+        let r = size.width / size.height
+        return FrameFormat.allCases.min { abs(log($0.ratio / r)) < abs(log($1.ratio / r)) } ?? .landscape169
+    }
+}
+
 enum FrameFormatStore {
     private static func key(_ url: URL) -> String { "format:" + url.path }
     static func load(_ url: URL) -> FrameFormat {
         FrameFormat(rawValue: UserDefaults.standard.string(forKey: key(url)) ?? "") ?? .landscape169
+    }
+    static func saved(_ url: URL) -> FrameFormat? {
+        FrameFormat(rawValue: UserDefaults.standard.string(forKey: key(url)) ?? "")
     }
     static func save(_ f: FrameFormat, for url: URL) {
         UserDefaults.standard.set(f.rawValue, forKey: key(url))

@@ -47,13 +47,14 @@ enum ExportPreset: String, CaseIterable, Identifiable {
         }
     }
 
-    func outputSize(for m: LoadedMedia, format: FrameFormat) -> (Int, Int) {
+    /// `cropped`: a regular video exported with its crop (frame format) rather than whole (Raw view).
+    func outputSize(for m: LoadedMedia, format: FrameFormat, cropped: Bool = true) -> (Int, Int) {
         switch self {
         case .equirect4K: return (3840, 1920)
         case .equirect56K: return (5376, 2688)
         case .reframe1080, .reframe4K:
             let h = self == .reframe1080 ? 1080 : 2160
-            if m.kind == .flat, m.trackSize.height > 0 {
+            if m.kind == .flat, !cropped, m.trackSize.height > 0 {
                 let w = Int((Double(h) * Double(m.trackSize.width / m.trackSize.height) / 2).rounded()) * 2
                 return (w, h)
             }
@@ -122,7 +123,7 @@ final class Exporter {
         reader.add(videoOut)
 
         // Video destination
-        let (w, h) = preset.outputSize(for: m, format: format)
+        let (w, h) = preset.outputSize(for: m, format: format, cropped: baseView.projection != .raw)
         let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: preset.codec,
             AVVideoWidthKey: w,

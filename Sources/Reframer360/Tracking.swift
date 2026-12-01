@@ -127,6 +127,8 @@ func angleBetween(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
 }
 
 /// What the user marked: subject direction and angular half-size (radians).
+/// For a regular video: centre in crop units (yaw = % of width, pitch = % of height, + up)
+/// and half-size as a fraction of the frame width / height.
 struct SubjectSelection {
     var yaw: Float
     var pitch: Float
@@ -153,8 +155,6 @@ final class SubjectTracker {
         lock.lock(); _stopped = true; lock.unlock()
     }
 
-    private let width = 960
-    private let height = 540
 
     /// Outcome of a tracking run.
     struct Result {
@@ -182,6 +182,14 @@ final class SubjectTracker {
                        progress: (Double) -> Void) throws -> Result {
         guard let renderer = Renderer(model: nil) else { throw ExportError.metal }
         renderer.fisheye = m.fisheye
+        // Regular video: Vision looks at the whole frame (scaled down, same shape); 360: a virtual tracking camera.
+        let flat = m.kind == .flat
+        var width = 960, height = 540
+        if flat, m.trackSize.width > 0, m.trackSize.height > 0 {
+            let r = m.trackSize.width / m.trackSize.height
+            if r >= 1 { height = max(2, Int((960 / r / 2).rounded()) * 2) }
+            else { width = max(2, Int((960 * r / 2).rounded()) * 2); height = 960 }
+        }
 
         let reader = try AVAssetReader(asset: m.playAsset)
         reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600), end: m.duration)
@@ -220,7 +228,7 @@ final class SubjectTracker {
         let aspect = Float(width) / Float(height)
         let subjectSpan = max(subject.halfWidth, subject.halfHeight) * 2 * 180 / .pi
         var cam = ViewParams()
-        cam.projection = .reframe
+        cam.projection = flat ? .raw : .reframe
         cam.fov = min(110, max(50, subjectSpan * 3.5))
         cam.yaw = subject.yaw
         cam.pitch = subject.pitch
@@ -260,7 +268,16 @@ final class SubjectTracker {
         }
 
         var handler = VNSequenceRequestHandler()
-        let startBox = centred(boxSize(subject.halfWidth, subject.halfHeight))
+        let startBox: CGRect
+        if flat {
+            // Whole frame in Vision coordinates (origin bottom-left).
+            let cx = 0.5 + CGFloat(subject.yaw) / 100, cy = 0.5 + CGFloat(subject.pitch) / 100
+            let hw = CGFloat(subject.halfWidth), hh = CGFloat(subject.halfHeight)
+            startBox = CGRect(x: cx - hw, y: cy - hh, width: hw * 2, height: hh * 2)
+                .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        } else {
+            startBox = centred(boxSize(subject.halfWidth, subject.halfHeight))
+        }
         var request = makeRequest(startBox)
         var points: [TrackPoint] = []
         var lowConfidence = 0
@@ -278,10 +295,12 @@ final class SubjectTracker {
         var lostSince: Double?                 // source time the subject went missing
         var lostFrames = 0
         var driftStrikes = 0
+        var verifiedCount = 0                  // points up to the last successful identity check
         var recoveries = 0
         var lostAt: Double?
         let maxLostSeconds = 3.0               // keep searching this long before giving up
-        let verifyEvery = max(1, Int(analysedFPS))       // check identity ~once a second
+        let verifyEvery = max(1, Int(analysedFPS / 4))   // check identity ~4 times a second
+        var lastAppearanceUpdate = -Double.infinity        // the subject's look is refreshed at most once a second
         let searchEvery = max(1, Int(analysedFPS / 5))   // search ~5 times a second while lost
 
         func appearanceDistance(_ fp: VNFeaturePrintObservation?) -> Float? {
@@ -354,6 +373,7 @@ final class SubjectTracker {
                 guard lostFrames % searchEvery == 0, let found = search() else { continue }
                 lostSince = nil
                 lostFrames = 0
+                verifiedCount = points.count
                 driftStrikes = 0
                 lowConfidence = 0
                 recoveries += 1
@@ -378,15 +398,23 @@ final class SubjectTracker {
             lowConfidence = 0
 
             let bb = res.boundingBox
-            // About once a second, make sure we are still on the same subject (the tracker can
-            // "stick" to the background when the subject is covered).
+            // A few times a second, make sure we are still on the same subject (the tracker can
+            // "stick" to the background when the subject is covered or the camera whips away).
             if matchThreshold > 0, analysed % verifyEvery == 0, let fp = featurePrint(bb), let d = appearanceDistance(fp) {
                 if d > matchThreshold * 1.4 {
                     driftStrikes += 1
-                    if driftStrikes >= 2 { lostSince = t; driftStrikes = 0; continue }
+                    if driftStrikes >= 2 {
+                        // The tracker slid onto something else: drop everything since the last good check.
+                        if verifiedCount < points.count { points.removeSubrange(verifiedCount...) }
+                        lostSince = points.last?.time ?? t
+                        driftStrikes = 0
+                        continue
+                    }
                 } else {
                     driftStrikes = 0
-                    if res.confidence > 0.5 {
+                    verifiedCount = points.count
+                    if res.confidence > 0.5, t - lastAppearanceUpdate >= 1 {
+                        lastAppearanceUpdate = t
                         recent.append(fp)
                         if recent.count > 4 { recent.removeFirst() }
                     }
@@ -394,6 +422,13 @@ final class SubjectTracker {
             }
             lastBox = bb
 
+            if flat {
+                // Whole-frame tracking: no camera to re-aim, the box position is the answer.
+                points.append(TrackPoint(time: t, yaw: Float(bb.midX - 0.5) * 100, pitch: Float(bb.midY - 0.5) * 100))
+                progress(t)
+                request.inputObservation = res
+                continue
+            }
             let nx = Float(bb.midX) * 2 - 1
             let ny = Float(bb.midY) * 2 - 1
             let (yaw, pitch) = yawPitch(of: cam.direction(ndcX: nx, ndcY: ny, aspect: aspect))
