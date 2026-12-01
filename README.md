@@ -1,87 +1,108 @@
 # 360 Reframer
 
-‏Reframe לווידאו 360° על Mac ‏(Apple Silicon): פותח ישירות קבצי ‎`.360`‎ של GoPro MAX, קבצי ‎`.insv`‎ של Insta360 וקבצי ‎`.osv`‎ של DJI Osmo 360, ומאפשר Reframe, ‏Keyframes, ‏Deep Track, חיתוך וייצוא, בלי המרה מוקדמת ובלי מנוי.
+Reframe 360° video on your Mac. Open GoPro MAX, Insta360 and DJI Osmo 360 files directly, then select a subject and let the camera follow it. Cut, edit and export for YouTube, Reels or TikTok. No conversion and no subscription.
 
-‏GoPro, ‏Insta360 ו-DJI הם סימנים מסחריים של בעליהם. האפליקציה לא קשורה לחברות האלה.
-כתוב ב-Swift + SwiftUI, הפענוח ב-AVFoundation (HEVC בחומרה) והתפירה/ההטלה של ה-360 ב-Metal בזמן אמת.
+It works with regular videos too: turn a landscape clip into a vertical one and the crop follows your subject, so it never gets cut off.
 
-## בנייה והרצה
+**[Download the latest version](https://github.com/udiweinstein/360-Reframer/releases/latest)**: open the DMG and drag **360 Reframer** to Applications. The app is signed and notarized by Apple.
 
-דרישות: ‏macOS 14 ומעלה, ‏Xcode או Command Line Tools ‏(`xcode-select --install`).
+Requires a Mac with Apple Silicon (M1 or later) and macOS 14 Sonoma or later.
+
+GoPro, Insta360 and DJI are trademarks of their respective owners. 360 Reframer is an independent app and is not affiliated with them.
+
+## Supported files
+
+| Camera / source | Files | Notes |
+|---|---|---|
+| GoPro MAX | `.360` | Both HEVC streams (EAC cubemap) are stitched live on the GPU, blending the overlap at the seam |
+| Insta360 X5, X4, X3 | `.insv` (X3: `_00_` / `_10_` pairs) | Dual fisheye stitched live; lens calibration is read from the file when present |
+| DJI Osmo 360 | `.osv`, `.lrf` proxies | Dual fisheye stitched live, 195° per lens. *New and not yet tested on many real clips.* |
+| Stitched 360° video | 2:1 equirectangular `.mp4` / `.mov` | |
+| Regular video | `.mp4`, `.mov`, `.m4v` | Reframed as a moving crop. Phone videos recorded upright are shown upright. |
+
+## Features
+
+- **Reframe**: a virtual camera you aim by dragging the picture; scroll or pinch to zoom. The Lens menu (⌘1–⌘4) also offers Tiny Planet, 360° Flat (equirectangular) and Raw (the frame as stored in the file).
+- **Track Subject (Deep Track)**: pause where the subject is visible, click **Track Subject** (⌘T) and draw a box around it. Apple's Vision framework follows it through the video and the camera follows along, both in playback and in export. Tracked sections are marked green on the timeline.
+  - If the subject is briefly hidden, or the tracker starts sticking to the background, Deep Track notices from the subject's appearance and searches for it again for up to 3 seconds.
+  - If the subject can't be found, tracking stops with a message giving the time it was lost, and the playhead moves there so you can select it again.
+- **Keyframes**: set a view and press **K**; the camera glides between keyframes with ease-in and ease-out. Yellow diamonds on the timeline can be clicked.
+- **Frame formats**: 16:9 landscape, 9:16 vertical (Reels / TikTok / Shorts), 1:1 square, 4:5 and 4:3. The viewer shows exactly the frame that will be exported.
+- **Editing**: the edit bar above the timeline has Split (⌘B), Cut (⌘X), Copy (⌘C), Paste (⌘V), Delete (⌫), move clip left or right (⌥⌘← / ⌥⌘→), and Undo / Redo (⌘Z / ⇧⌘Z). You can also drag clips to reorder them, and zoom the clip strip with the slider.
+  - Right-click a clip to export just that clip.
+  - Clips can be copied between files of the same format; pasted clips are shown in orange and keep their keyframes and tracking.
+  - Editing is non-destructive and saved per file. Keyframes and tracking stay attached to the content.
+- **Regular videos**: reframing is a crop window that moves over the frame. Pick a format, drag to move the crop and scroll to zoom. Keyframes and Track Subject work the same as in 360, and the crop always stays inside the frame. Lens ▸ Raw shows and exports the whole frame.
+- **Reset**: the **Reset** tile (or Edit ▸ Reset / Revert to Original…) offers two choices:
+  - **Reset Everything** returns the file to its original state, removing cuts, keyframes, tracking, lens adjustments and the frame format. This cannot be undone.
+  - **Revert Edits Only** restores the full clip but keeps keyframes and tracking. It can be undone with ⌘Z.
+
+  Your original files on disk are never changed.
+- **Export** (⌘E):
+  - Reframed video in HD (H.264) or 4K (HEVC), in the chosen frame format, following keyframes and tracking.
+  - 360° equirectangular video in 4K or 5.6K (HEVC).
+  - With or without the audio track.
+- **Frame Grab** (⇧⌘S): full-resolution PNG of the current frame.
+- **Playback**: Space to play or pause, Home / End, ← / → for one frame, ⇧← / ⇧→ for 5 seconds, speeds from 0.25× to 4×, loop and volume.
+- **Lenses** (Insta360 / Osmo 360): adjust the lens field of view, rotation and front/back swap if you see a seam.
+- **Feedback and updates**: Help ▸ Send Feedback… opens an e-mail with the app and macOS versions filled in. 360 Reframer ▸ Check for Updates… compares your version with the latest release on GitHub. It can also check automatically at launch, at most once a day, sending one request to `api.github.com` with no user data.
+
+## Known limitations
+
+- 360° exports don't include spherical metadata. To have YouTube treat them as 360°, run them through Google's Spatial Media Metadata Injector.
+- There is no stabilization or automatic horizon leveling yet. Use Roll and keyframes for now.
+- DJI Osmo 360: the factory lens calibration isn't read from the file yet. D-Log M footage looks flat because no LUT is applied.
+
+## Building from source
+
+Requirements: macOS 14 or later, and Xcode or the Command Line Tools (`xcode-select --install`).
 
 ```bash
+git clone https://github.com/udiweinstein/360-Reframer.git
 cd 360-Reframer
 ./build.sh
 open "build/360 Reframer.app"
 ```
 
-להתקנה: `cp -R "build/360 Reframer.app" /Applications/`
+To install, copy `build/360 Reframer.app` to `/Applications`. To work in Xcode, run `open Package.swift` and press Run.
 
-לפתיחה ב-Xcode: ‏`open Package.swift`‏ ואז Run.
+`./build.sh` makes a local build with ad-hoc signing, which runs on your own Mac.
 
-### גרסה להפצה (חתומה ועם Notarization)
+### Release build (signed and notarized)
 
 ```bash
 ./build.sh --release
 ```
 
-הפקודה חותמת עם תעודת ‏Developer ID שב-Keychain, עם Hardened Runtime. היא שולחת את האפליקציה ל-notarization של Apple ומצמידה את האישור, יוצרת ‏`build/360-Reframer-<גרסה>.dmg`, שולחת גם אותו ל-notarization, ובסוף בודקת עם Gatekeeper. את קובץ ה-DMG אפשר להפיץ, ו-macOS יפתח אותו בלי אזהרות.
+This command:
 
-דרישות: תעודת "Developer ID Application" ב-Keychain, ופרופיל של notarytool בשם `notary` (יוצרים אותו פעם אחת עם ‏`xcrun notarytool store-credentials "notary" --team-id <TEAM_ID>`). אפשר להחליף אותם עם המשתנים `SIGN_IDENTITY` ו-`NOTARY_PROFILE`. ההגשה הראשונה ל-Apple יכולה לקחת עד שעה, והבאות לוקחות בדרך כלל כמה דקות.
+1. Signs the app with the Developer ID certificate in your keychain, using the hardened runtime.
+2. Notarizes the app with Apple and staples the ticket.
+3. Packages `build/360-Reframer-<version>.dmg`, then notarizes and staples the DMG too.
+4. Checks both with Gatekeeper.
 
-## מה יש
+The resulting DMG opens on any Mac without security warnings.
 
-- ספריית מדיה בצד שמאל עם תמונות ממוזערות (גרירת קבצים או תיקיית DCIM שלמה, ‏⌘O).
-- פענוח שני ערוצי ה-HEVC של קובץ ה-‎.360‎ (‏EAC – Equi-Angular Cubemap) ותפירה חיה ב-GPU כולל מיזוג רצועות החפיפה בקו התפר.
-- ארבעה מצבי עדשה (בתפריט Lens, ‏⌘1–⌘4):
-  - ‏Reframe – מצלמה וירטואלית: גרירה לסיבוב, גלגלת/צביטה ל-FOV.
-  - ‏Tiny Planet.
-  - ‏360° Flat – תצוגה אקווירקטנגולרית מלאה.
-  - ‏Raw – הפריים כפי שהוא שמור בקובץ.
-- ‏Keyframes כמו ב-GoPro Player: מכוונים את התמונה, לוחצים K, והמצלמה גולשת בין נקודות המפתח (עם האטה בכניסה וביציאה). היהלומים הצהובים על ציר הזמן לחיצים, ונשמרים לכל קובץ.
-- ‏Deep Track: עוצרים בפריים שבו האובייקט נראה, לוחצים "Select Subject to Track" (או ⌘T) ומסמנים ריבוע סביבו. ‏Vision עוקב אחריו קדימה בווידאו (אפשר לעצור בכל רגע), והמצלמה הווירטואלית תעקוב אחריו גם בניגון וגם בייצוא. המקטעים שנעקבו מסומנים בירוק על ציר הזמן ונשמרים לכל קובץ.
-  - אם האובייקט מוסתר לרגע או שה-Tracker מתחיל להיצמד לרקע, ‏Deep Track מזהה את זה לפי המראה של האובייקט ומחפש אותו שוב בפריימים הבאים, עד 3 שניות. אם הוא לא נמצא, המעקב נעצר, מופיעה הודעה עם הזמן שבו האובייקט אבד, וסמן הניגון עובר לנקודה הזו כדי שאפשר יהיה לסמן אותו שוב (⌘T).
-- יחס מסך לפרויקט (קטע FRAME): ‏16:9 שוכב, ‏9:16 עומד (Reels/TikTok/Shorts), ‏1:1 ריבוע, ‏4:5 ו-4:3. התצוגה נחתכת בדיוק לפריים שייצא, והייצוא הוא ב-HD (צלע קצרה 1080) או ב-4K (צלע קצרה 2160). הבחירה נשמרת לכל קובץ.
-- ייצוא בלי פס קול: מסירים את הסימון מ-"Include audio track" בחלון הייצוא.
-- עריכה (רצועת הקליפים שמתחת לציר הזמן): מספריים חותכים במיקום הסמן (⌘B). לוחצים על קליפ כדי לבחור אותו, ואז אפשר למחוק (⌫), לגזור (⌘X), להעתיק (⌘C) ולהדביק במיקום הסמן (⌘V). קליפ מזיזים בגרירה או ב-⌥⌘←/→, וביטול/חזרה הם ⌘Z ו-⇧⌘Z. העריכה לא הורסת את המקור: היא נשמרת לכל קובץ, ‏Keyframes ו-Deep Track נשארים צמודים לתוכן, והייצוא כולל את העריכה.
-- לחיצה ימנית על קליפ ברצועה פותחת תפריט עם ייצוא של הקליפ הזה בלבד, העתקה, גזירה, הדבקה ומחיקה. הפקודות האלה נמצאות גם בתפריט Edit.
-- ‏Reset: האריח "Reset" בקטע הראשי (או כפתור ⟲ ליד ציר הזמן, או Edit ▸ Reset) מבקש אישור ומציע שתי אפשרויות: "Reset Everything" מחזיר את הקובץ למצבו המקורי ומוחק את כל החיתוכים, המחיקות, ההזזות והקליפים שהודבקו, את ה-Keyframes, את ה-Deep Track, את כיוון העדשות ואת יחס המסך (אי אפשר לבטל). "Revert Edits Only" מבטל רק את העריכה ושומר Keyframes ו-Deep Track (אפשר לבטל עם ⌘Z). הקובץ המקורי בדיסק לא משתנה אף פעם.
-- העתקה בין קבצים: מעתיקים קליפ (⌘C) בקובץ אחד, בוחרים קובץ אחר בספרייה ומדביקים (⌘V). קליפים מקבצים אחרים מופיעים ברצועה בצבע כתום, וה-Keyframes וה-Deep Track שלהם עוברים איתם. אפשר להדביק רק בין קבצים באותו פורמט, למשל שני קבצי MAX ‏‎.360‎ באותה רזולוציה.
-- נגינה: Space, מעבר להתחלה/לסוף (Home/End), פריים קדימה/אחורה (←/→), ‏±5 שניות (Shift+חצים), מהירות 0.25×–4×, לופ ועוצמת שמע.
-- ‏Frame Grab: ‏PNG ברזולוציה מלאה (Reframe ב-4K, ‏360 ב-5376×2688), ‏⇧⌘S.
-- ייצוא וידאו (‏⌘E):
-  - ‏Reframe ‏1080p ‏H.264 / ‏4K ‏HEVC – עוקב אחרי ה-Keyframes.
-  - ‏360° ‏4K / ‏5.6K ‏HEVC אקווירקטנגולרי.
-- ‏Insta360 ‏(‎.insv‎, כולל X5 ו-X4, וגם X3 עם קבצי ‎_00_/_10_‎): שתי עדשות ה-fisheye נתפרות בזמן אמת ב-GPU, עם מיזוג באזור החפיפה. כשהכיול של העדשות נמצא בקובץ הוא נקרא ממנו, ובקטע LENSES אפשר לכוונן את שדה הראייה, את הסיבוב ואת החלפת העדשות. לתפירה באיכות הגבוהה ביותר יש כפתור "Open in Insta360 Studio": מייצאים שם 360° MP4 ופותחים אותו כאן.
-- ‏DJI Osmo 360 ‏(‎.OSV‎, וגם קבצי ה-Proxy ‏‎.LRF‎): שתי העדשות נתפרות בזמן אמת כמו ב-Insta360, עם שדה ראייה של 195° לכל עדשה. את הכיול המדויק של DJI האפליקציה לא קוראת מהקובץ, ולכן אם רואים תפר, מכוונים בקטע LENSES ‏(OSMO 360). צבעי D-Log M נראים שטוחים, כי LUT עדיין לא מוחל.
-- תמיכה גם בווידאו 360 מיוצא (2:1) ובקבצי וידאו רגילים.
-- סרטונים רגילים (לא 360): ה-Reframe הוא חלון חיתוך שזז על הפריים. בוחרים יחס מסך בקטע FRAME (למשל 9:16 מסרטון שוכב), גוררים כדי להזיז את החיתוך וגוללים כדי לעשות זום. ‏Keyframes ו-Track Subject עובדים כמו ב-360: ‏Deep Track עוקב אחרי האובייקט על כל הפריים, והחיתוך זז איתו כך שהאובייקט לא נחתך. החיתוך תמיד נשאר בתוך הפריים. ‏Lens ▸ Raw מציג את הסרטון המלא, והייצוא ממנו הוא בגודל המקורי.
+Requirements:
 
-## הערות
+- A "Developer ID Application" certificate in the keychain.
+- A notarytool keychain profile named `notary`. Create it once with `xcrun notarytool store-credentials "notary" --team-id <TEAM_ID>`.
 
-- הייצוא של 360 לא כותב Spherical Metadata. כדי ש-YouTube יזהה אותו כ-360, צריך להעביר אותו דרך Spatial Media Metadata Injector.
-- יישור אופק אוטומטי (מטלמטריית GPMF) עדיין לא קיים. בינתיים יש Roll ידני וה-Keyframes.
-- הקוד לא נבנה ולא נבדק על קובץ MAX אמיתי, ולכן אם פאה כלשהי של הקובייה מופיעה הפוכה או מסובבת, התיקון הוא בטבלת ‏`pos/rot`‏ שבפונקציה `gopro_sample` שבקובץ `Shaders.swift`.
+You can override both with the `SIGN_IDENTITY` and `NOTARY_PROFILE` environment variables. The first submission to Apple can take up to an hour; later ones usually take a few minutes.
 
-## מבנה הקוד
+The address used by Send Feedback comes from the `FeedbackEmail` key in `Resources/Info.plist`. Without it, the command opens GitHub Issues.
 
-| קובץ | תפקיד |
+## Code layout
+
+| File | Purpose |
 |---|---|
-| ‏`MediaLoader.swift` | טעינה, זיהוי ‎.360‎, בניית Composition שמערם את שני הערוצים לפריים 4096×2688 |
-| ‏`Shaders.swift` | ‏Metal: מיפוי EAC→ספירה, מיזוג התפר, Reframe / Tiny Planet / Equirect |
-| ‏`Renderer.swift` | ‏MTKView, גרירה וזום, רינדור Offscreen לייצוא ולצילום |
-| ‏`PlayerModel.swift` | מצב הנגן, ספרייה, Keyframes, גלילה מדויקת לפריים |
-| ‏`Exporter.swift` | ‏AVAssetReader → Metal → AVAssetWriter, כולל שמע AAC |
-| ‏`Views.swift` / ‏`App.swift` | ממשק SwiftUI ותפריטים |
-
-## הגדרות מהגרסה הקודמת
-
-האפליקציה נקראה קודם "MAX Player" ‏(`com.udiweinstein.maxplayer`). בפתיחה הראשונה ‏360 Reframer מעתיקה משם פעם אחת את הספרייה ואת מה שנשמר לכל קובץ: עריכות, ‏Keyframes, ‏Deep Track, עדשות ויחס מסך.
-
-## משוב ועדכונים
-
-- **‏Help ▸ Send Feedback…** פותח מייל חדש עם הגרסה של האפליקציה ושל macOS. הכתובת נקראת מהמפתח `FeedbackEmail` ב-`Resources/Info.plist`. אם המפתח לא מוגדר, נפתח דף ה-Issues ב-GitHub.
-- **‏360 Reframer ▸ Check for Updates…** בודק מול GitHub Releases אם יש גרסה חדשה יותר מזו שמותקנת.
-- כשהאפשרות "Check for Updates Automatically" מסומנת (ברירת המחדל), הבדיקה רצה גם בפתיחת האפליקציה, לכל היותר פעם ביום. היא מציגה הודעה רק אם יש גרסה חדשה, ואפשר לדלג על גרסה מסוימת.
-- הבדיקה שולחת בקשה אחת ל-`api.github.com`, בלי שום מידע על המשתמש.
-
+| `MediaLoader.swift` | Loading files, detecting the camera format, building compositions for multi-stream sources |
+| `Insta360.swift` | Dual-fisheye lens model and Insta360 calibration parsing |
+| `Shaders.swift` | Metal: EAC and dual-fisheye mapping, seam blending, Reframe / Tiny Planet / Equirect, regular-video crop and rotation |
+| `Renderer.swift` | MTKView, drag and zoom, offscreen rendering for export, Frame Grab and tracking |
+| `Tracking.swift` | Deep Track: Vision tracking, identity checks, re-acquiring lost subjects |
+| `Editing.swift` | Non-destructive edit list and the composition that plays it |
+| `PlayerModel.swift` | Player state, library, keyframes, edits, tracking, export |
+| `Exporter.swift` | AVAssetReader → Metal → AVAssetWriter, with AAC audio |
+| `Updates.swift` | Send Feedback and the GitHub release check |
+| `Views.swift` / `App.swift` | SwiftUI interface and menus |
